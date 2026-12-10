@@ -47,6 +47,8 @@
     .addStageBtn { background: #6366f1; color: white; margin-top: 10px; }
     .journeyBtn { background: #4f46e5; color: white; text-align: left; padding: 12px 14px; }
     .journeyBtn span { display: block; font-size: 0.8rem; font-weight: normal; color: #c7d2fe; margin-top: 3px; }
+    .backupRow { display: flex; gap: 8px; margin-top: 12px; }
+    .backupBtn { background: #334155; color: #e2e8f0; font-size: 0.85rem; padding: 10px; margin-bottom: 0; flex: 1; }
     .savedRow { display: flex; gap: 6px; margin-top: 8px; }
     .savedDelBtn { background: #7f1d1d; color: #fca5a5; width: 42px; margin-bottom: 0; padding: 0; }
     label { display: flex; justify-content: space-between; margin-top: 10px; font-size: 0.9rem; }
@@ -107,6 +109,12 @@
       <span>Sharp Strobe &bull; Alternating L/R Eyes &bull; Cyan/Magenta/Gold</span>
     </button>
     <div id="customJourneyList"></div>
+
+    <div class="backupRow">
+      <button class="backupBtn" onclick="exportJourneys()">Export Backup (.json)</button>
+      <button class="backupBtn" onclick="document.getElementById('importFile').click()">Import File (.json)</button>
+      <input type="file" id="importFile" accept=".json,application/json" style="display:none;" onchange="importJourneys(event)">
+    </div>
   </div>
 
   <div class="card">
@@ -222,19 +230,28 @@
         div.className = "stagePill";
         const waveName = s.wave === 1 ? "Strobe" : "Sine";
         div.innerHTML = '<span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + s.color + ';margin-right:6px;"></span><strong>' + s.mins + ' min:</strong> ' + s.freq + ' Hz (' + waveName + ')</span>' +
-          '<button onclick="removeDraftStage(' + idx + ')" style="width:28px;padding:4px;margin:0;background:#7f1d1d;color:#fca5a5;">&times;</button>';
+          '<button onclick="removeDraftStage(' + idx + ')" style="width:28px;padding:4px;margin:0;background:#7f1d1d;color:#fca5a5;">X</button>';
         list.appendChild(div);
       });
     }
 
     function getCustomJourneys() {
-      return JSON.parse(localStorage.getItem('customLightJourneys') || '[]');
+      try {
+        const data = JSON.parse(localStorage.getItem('customLightJourneys') || '[]');
+        return Array.isArray(data) ? data.filter(isValidJourney) : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function isValidJourney(j) {
+      return j && typeof j.name === 'string' && Array.isArray(j.stages) && j.stages.length >= 2;
     }
 
     function saveCustomJourney() {
       if (draftStages.length < 2) return;
       const name = prompt("Name your custom journey (e.g., Deep Theta Dive):");
-      if (!name) return;
+      if (!name || !name.trim()) return;
       const journeys = getCustomJourneys();
       journeys.push({ name: name.trim(), stages: draftStages });
       localStorage.setItem('customLightJourneys', JSON.stringify(journeys));
@@ -246,177 +263,264 @@
 
     function deleteCustomJourney(idx) {
       const journeys = getCustomJourneys();
-Use code with caution.
-journeys.splice(idx, 1);
-localStorage.setItem('customLightJourneys', JSON.stringify(journeys));
-renderCustomJourneys();
-}
-function renderCustomJourneys() {
-const container = document.getElementById('customJourneyList');
-const journeys = getCustomJourneys();
-container.innerHTML = "";
-journeys.forEach(function(j, idx) {
-const totalMins = Math.round(j.stages[j.stages.length - 1].t / 60);
-const row = document.createElement('div');
-row.className = "savedRow";
-row.innerHTML = '' +
-j.name + ' (' + totalMins + ' Min)' + j.stages.length + ' Custom Waypoints' +
-'×';
-container.appendChild(row);
-});
-}
-connectBtn.addEventListener('click', async function() {
-try {
-statusEl.textContent = "Scanning for Escape-Pod...";
-const device = await navigator.bluetooth.requestDevice({
-filters: [{ services: [SERVICE_UUID] }],
-optionalServices: [SERVICE_UUID]
-});
-const server = await device.gatt.connect();
-const service = await server.getPrimaryService(SERVICE_UUID);
-bleCharacteristic = await service.getCharacteristic(CHARACTERISTIC_UUID);
-device.addEventListener('gattserverdisconnected', function() {
-bleCharacteristic = null;
-isRunning = false;
-stopKeepAlive();
-stopJourney();
-updateToggleButton();
-connectBtn.style.display = "block";
-toggleBtn.disabled = true;
-statusEl.textContent = "Status: Disconnected (Flip Escape-Pod switch OFF/ON to wake)";
-});
-statusEl.textContent = "Status: Connected to Escape-Pod";
-connectBtn.style.display = "none";
-toggleBtn.disabled = false;
-sendSettings();
-} catch (err) {
-statusEl.textContent = "Connection failed: " + err.message;
-}
-});
-function startKeepAlive() {
-stopKeepAlive();
-keepAliveInterval = setInterval(function() {
-if (isRunning && !journeyInterval) {
-sendSettings();
-}
-}, 60000);
-}
-function stopKeepAlive() {
-if (keepAliveInterval) {
-clearInterval(keepAliveInterval);
-keepAliveInterval = null;
-}
-}
-toggleBtn.addEventListener('click', function() {
-if (journeyInterval) stopJourney();
-isRunning = !isRunning;
-if (isRunning) {
-startKeepAlive();
-} else {
-stopKeepAlive();
-}
-updateToggleButton();
-sendSettings();
-});
-function updateToggleButton() {
-toggleBtn.textContent = isRunning ? "Stop Session" : "Start Manual Session";
-toggleBtn.classList.toggle("active", isRunning);
-}
-function hexToRgb(hex) {
-const bigint = parseInt(hex.slice(1), 16);
-return { r: (bigint >> 16) & 255, g: (bigint >> 8) & 255, b: bigint & 255 };
-}
-function rgbToHex(r, g, b) {
-return "#" + [r, g, b].map(function(x) { return Math.round(x).toString(16).padStart(2, '0'); }).join('');
-}
-function startBuiltIn(key) {
-runJourneyObject(BUILT_IN_JOURNEYS[key]);
-}
-function runJourneyObject(journey) {
-if (!bleCharacteristic) {
-alert("Please connect to your Escape-Pod first!");
-return;
-}
-stopJourney();
-stopKeepAlive();
-const totalDuration = journey.stages[journey.stages.length - 1].t;
-if (totalDuration <= 0) return;
-const startTime = Date.now();
-isRunning = true;
-updateToggleButton();
-document.getElementById('journeyBanner').style.display = "block";
-document.getElementById('journeyTitle').textContent = journey.name;
-journeyInterval = setInterval(function() {
-const elapsed = (Date.now() - startTime) / 1000;
-if (elapsed >= totalDuration) {
-stopJourney();
-isRunning = false;
-updateToggleButton();
-sendSettings();
-return;
-}
-const mins = String(Math.floor(elapsed / 60)).padStart(2, '0');
-const secs = String(Math.floor(elapsed % 60)).padStart(2, '0');
-const totMins = String(Math.floor(totalDuration / 60)).padStart(2, '0');
-document.getElementById('journeyTimer').textContent = "Time: " + mins + ":" + secs + " / " + totMins + ":00";
-for (let i = 0; i < journey.stages.length - 1; i++) {
-const s1 = journey.stages[i];
-const s2 = journey.stages[i + 1];
-if (elapsed >= s1.t && elapsed <= s2.t) {
-const span = s2.t - s1.t;
-const ratio = span > 0 ? (elapsed - s1.t) / span : 0;
-const interpFreq = s1.freq + (s2.freq - s1.freq) * ratio;
-const c1 = hexToRgb(s1.color);
-const c2 = hexToRgb(s2.color);
-const interpHex = rgbToHex(
-c1.r + (c2.r - c1.r) * ratio,
-c1.g + (c2.g - c1.g) * ratio,
-c1.b + (c2.b - c1.b) * ratio
-);
-freqSlider.value = interpFreq.toFixed(1);
-waveSelect.value = s1.wave;
-modeSelect.value = s1.mode;
-colorPicker.value = interpHex;
-sendSettings();
-break;
-}
-}
-}, 1000);
-}
-function stopJourney() {
-if (journeyInterval) {
-clearInterval(journeyInterval);
-journeyInterval = null;
-}
-document.getElementById('journeyBanner').style.display = "none";
-}
-async function sendSettings() {
-const freq = parseFloat(freqSlider.value).toFixed(1);
-const brightPct = parseInt(brightSlider.value);
-const bright255 = Math.round((brightPct / 100) * 255);
-const wave = waveSelect.value;
-const mode = modeSelect.value;
-const rgb = hexToRgb(colorPicker.value);
-document.getElementById('freqVal').textContent = freq + " Hz";
-document.getElementById('brightVal').textContent = brightPct + "%";
-if (!bleCharacteristic) return;
-const cmd = "RUN:" + (isRunning ? 1 : 0) + ",FREQ:" + freq + ",BRIGHT:" + bright255 + ",R:" + rgb.r + ",G:" + rgb.g + ",B:" + rgb.b + ",WAVE:" + wave + ",MODE:" + mode;
-const encoder = new TextEncoder();
-try {
-await bleCharacteristic.writeValue(encoder.encode(cmd));
-} catch (e) {}
-}
-freqSlider.addEventListener('input', sendSettings);
-brightSlider.addEventListener('input', sendSettings);
-modeSelect.addEventListener('change', sendSettings);
-waveSelect.addEventListener('change', sendSettings);
-colorPicker.addEventListener('input', sendSettings);
-document.getElementById('audioFile').addEventListener('change', function(e) {
-const file = e.target.files[0];
-if (file) {
-const player = document.getElementById('audioPlayer');
-player.src = URL.createObjectURL(file);
-player.play();
-}
-});
-renderCustomJourneys();
+      if (!journeys[idx]) return;
+      if (!confirm('Delete "' + journeys[idx].name + '"?')) return;
+      journeys.splice(idx, 1);
+      localStorage.setItem('customLightJourneys', JSON.stringify(journeys));
+      renderCustomJourneys();
+    }
+
+    function runCustomJourney(idx) {
+      const journeys = getCustomJourneys();
+      if (journeys[idx]) runJourneyObject(journeys[idx]);
+    }
+
+    function exportJourneys() {
+      const journeys = getCustomJourneys();
+      if (journeys.length === 0) {
+        alert("No custom journeys saved yet! Create and save a custom journey first.");
+        return;
+      }
+      const dataStr = JSON.stringify(journeys, null, 2);
+      const blob = new Blob([dataStr], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "escape-pod-journeys.json";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function importJourneys(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const imported = JSON.parse(e.target.result);
+          if (!Array.isArray(imported)) {
+            alert("Invalid journey backup file.");
+            return;
+          }
+          const valid = imported.filter(isValidJourney);
+          if (valid.length === 0) {
+            alert("No valid journeys found in this file.");
+            return;
+          }
+          const merged = getCustomJourneys().concat(valid);
+          localStorage.setItem('customLightJourneys', JSON.stringify(merged));
+          renderCustomJourneys();
+          alert("Imported " + valid.length + " custom journey(s)!");
+        } catch (err) {
+          alert("Could not read file: " + err.message);
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = "";
+    }
+
+    function renderCustomJourneys() {
+      const container = document.getElementById('customJourneyList');
+      const journeys = getCustomJourneys();
+      container.innerHTML = "";
+      journeys.forEach(function(j, idx) {
+        const totalMins = Math.round(j.stages[j.stages.length - 1].t / 60);
+        const row = document.createElement('div');
+        row.className = "savedRow";
+
+        const runBtn = document.createElement('button');
+        runBtn.className = "journeyBtn";
+        runBtn.style.marginBottom = "0";
+        runBtn.textContent = j.name + ' (' + totalMins + ' Min)';
+        const sub = document.createElement('span');
+        sub.textContent = j.stages.length + ' Custom Waypoints';
+        runBtn.appendChild(sub);
+        runBtn.addEventListener('click', function() { runCustomJourney(idx); });
+
+        const delBtn = document.createElement('button');
+        delBtn.className = "savedDelBtn";
+        delBtn.textContent = "X";
+        delBtn.title = "Delete journey";
+        delBtn.addEventListener('click', function() { deleteCustomJourney(idx); });
+
+        row.appendChild(runBtn);
+        row.appendChild(delBtn);
+        container.appendChild(row);
+      });
+    }
+
+    connectBtn.addEventListener('click', async function() {
+      if (!navigator.bluetooth) {
+        statusEl.textContent = "Web Bluetooth isn't supported in this browser. Try Chrome or Edge.";
+        return;
+      }
+      try {
+        statusEl.textContent = "Scanning for Escape-Pod...";
+        const device = await navigator.bluetooth.requestDevice({
+          filters: [{ services: [SERVICE_UUID] }],
+          optionalServices: [SERVICE_UUID]
+        });
+        const server = await device.gatt.connect();
+        const service = await server.getPrimaryService(SERVICE_UUID);
+        bleCharacteristic = await service.getCharacteristic(CHARACTERISTIC_UUID);
+        device.addEventListener('gattserverdisconnected', function() {
+          bleCharacteristic = null;
+          isRunning = false;
+          stopKeepAlive();
+          stopJourney();
+          updateToggleButton();
+          connectBtn.style.display = "block";
+          toggleBtn.disabled = true;
+          statusEl.textContent = "Status: Disconnected (Flip Escape-Pod switch OFF/ON to wake)";
+        });
+        statusEl.textContent = "Status: Connected to Escape-Pod";
+        connectBtn.style.display = "none";
+        toggleBtn.disabled = false;
+        sendSettings();
+      } catch (err) {
+        statusEl.textContent = "Connection failed: " + err.message;
+      }
+    });
+
+    function startKeepAlive() {
+      stopKeepAlive();
+      keepAliveInterval = setInterval(function() {
+        if (isRunning && !journeyInterval) sendSettings();
+      }, 60000);
+    }
+
+    function stopKeepAlive() {
+      if (keepAliveInterval) {
+        clearInterval(keepAliveInterval);
+        keepAliveInterval = null;
+      }
+    }
+
+    toggleBtn.addEventListener('click', function() {
+      if (journeyInterval) stopJourney();
+      isRunning = !isRunning;
+      if (isRunning) startKeepAlive();
+      else stopKeepAlive();
+      updateToggleButton();
+      sendSettings();
+    });
+
+    function updateToggleButton() {
+      toggleBtn.textContent = isRunning ? "Stop Session" : "Start Manual Session";
+      toggleBtn.classList.toggle("active", isRunning);
+    }
+
+    function hexToRgb(hex) {
+      const bigint = parseInt(hex.slice(1), 16);
+      return { r: (bigint >> 16) & 255, g: (bigint >> 8) & 255, b: bigint & 255 };
+    }
+
+    function rgbToHex(r, g, b) {
+      return "#" + [r, g, b].map(function(x) { return Math.round(x).toString(16).padStart(2, '0'); }).join('');
+    }
+
+    function formatTime(totalSeconds) {
+      const mins = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
+      const secs = String(Math.floor(totalSeconds % 60)).padStart(2, '0');
+      return mins + ":" + secs;
+    }
+
+    function startBuiltIn(key) {
+      runJourneyObject(BUILT_IN_JOURNEYS[key]);
+    }
+
+    function runJourneyObject(journey) {
+      if (!bleCharacteristic) {
+        alert("Please connect to your Escape-Pod first!");
+        return;
+      }
+      stopJourney();
+      stopKeepAlive();
+      const totalDuration = journey.stages[journey.stages.length - 1].t;
+      if (totalDuration <= 0) return;
+      const startTime = Date.now();
+      isRunning = true;
+      updateToggleButton();
+      document.getElementById('journeyBanner').style.display = "block";
+      document.getElementById('journeyTitle').textContent = journey.name;
+      journeyInterval = setInterval(function() {
+        const elapsed = (Date.now() - startTime) / 1000;
+        if (elapsed >= totalDuration) {
+          stopJourney();
+          isRunning = false;
+          updateToggleButton();
+          sendSettings();
+          return;
+        }
+        document.getElementById('journeyTimer').textContent = "Time: " + formatTime(elapsed) + " / " + formatTime(totalDuration);
+        for (let i = 0; i < journey.stages.length - 1; i++) {
+          const s1 = journey.stages[i];
+          const s2 = journey.stages[i + 1];
+          if (elapsed >= s1.t && elapsed <= s2.t) {
+            const span = s2.t - s1.t;
+            const ratio = span > 0 ? (elapsed - s1.t) / span : 0;
+            const interpFreq = s1.freq + (s2.freq - s1.freq) * ratio;
+            const c1 = hexToRgb(s1.color);
+            const c2 = hexToRgb(s2.color);
+            const interpHex = rgbToHex(
+              c1.r + (c2.r - c1.r) * ratio,
+              c1.g + (c2.g - c1.g) * ratio,
+              c1.b + (c2.b - c1.b) * ratio
+            );
+            freqSlider.value = interpFreq.toFixed(1);
+            waveSelect.value = s1.wave;
+            modeSelect.value = s1.mode;
+            colorPicker.value = interpHex;
+            sendSettings();
+            break;
+          }
+        }
+      }, 1000);
+    }
+
+    function stopJourney() {
+      if (journeyInterval) {
+        clearInterval(journeyInterval);
+        journeyInterval = null;
+      }
+      document.getElementById('journeyBanner').style.display = "none";
+    }
+
+    async function sendSettings() {
+      const freq = parseFloat(freqSlider.value).toFixed(1);
+      const brightPct = parseInt(brightSlider.value);
+      const bright255 = Math.round((brightPct / 100) * 255);
+      const wave = waveSelect.value;
+      const mode = modeSelect.value;
+      const rgb = hexToRgb(colorPicker.value);
+      document.getElementById('freqVal').textContent = freq + " Hz";
+      document.getElementById('brightVal').textContent = brightPct + "%";
+      if (!bleCharacteristic) return;
+      const cmd = "RUN:" + (isRunning ? 1 : 0) + ",FREQ:" + freq + ",BRIGHT:" + bright255 + ",R:" + rgb.r + ",G:" + rgb.g + ",B:" + rgb.b + ",WAVE:" + wave + ",MODE:" + mode;
+      const encoder = new TextEncoder();
+      try {
+        await bleCharacteristic.writeValue(encoder.encode(cmd));
+      } catch (e) {}
+    }
+
+    freqSlider.addEventListener('input', sendSettings);
+    brightSlider.addEventListener('input', sendSettings);
+    modeSelect.addEventListener('change', sendSettings);
+    waveSelect.addEventListener('change', sendSettings);
+    colorPicker.addEventListener('input', sendSettings);
+
+    document.getElementById('audioFile').addEventListener('change', function(e) {
+      const file = e.target.files[0];
+      if (file) {
+        const player = document.getElementById('audioPlayer');
+        player.src = URL.createObjectURL(file);
+        player.play();
+      }
+    });
+
+    renderCustomJourneys();
+  </script>
+</body>
+</html>
